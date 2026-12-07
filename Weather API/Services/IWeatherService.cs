@@ -1,4 +1,5 @@
-﻿using Weather_API.Models;
+﻿using Weather_API.Dtos.ResponseDto;
+using Weather_API.Models;
 
 namespace Weather_API.Services
 {

@@ -6,13 +6,13 @@ namespace Weather_API.Mappers
 {
     public class WeatherByDateResponseMapper
     {
-        public WeatherByDateResponseDto Map(ForecastDailyResult forecast)
+        public WeatherByDateResponseDto Map(ForecastDailyResult forecast, string baseUrl)
         {
             var city = forecast.Location.City;
-            var date = forecast.WeatherForecast.Date;
-            var condition = forecast.WeatherForecast.Condition;
+            var date = DateOnly.FromDateTime(forecast.WeatherForecast.Date);
+            var condition = forecast.WeatherForecast.Condition.ToString().ToLowerInvariant();
             var temperatureC = forecast.WeatherForecast.TemperatureC;
-            var iconUrl = forecast.iconUrl;
+            var iconUrl = $"{baseUrl}/static/icons/{condition}.png";
             var source = forecast.Source;
             var fetchedAt = forecast.FetchedAt;
 

@@ -1,93 +1,159 @@
 ﻿using Microsoft.Extensions.Caching.Memory;
+using System.Diagnostics;
+using Weather_API.Cache;
+using Weather_API.DataAccess.Entities;
+using Weather_API.DataAccess.Repository;
 using Weather_API.Models;
-using Weather_API.Nomalizer;
+using Weather_API.Models.Enums;
+using Weather_API.Nomalizers;
 using Weather_API.Providers;
-using Weather_API.Resolvers;
 
 namespace Weather_API.Services
 {
     public class WeatherService : IWeatherService
     {
-        private readonly ICityResolver _cityResolver;
         private readonly IWeatherProvider _openMeteoProvider;
-        private readonly IMemoryCache _cache;
         private readonly CityNormalizer _normalizer;
-        private readonly TimeSpan _cacheExpiration;
+        private readonly ILogger<WeatherService> _logger;
+        private readonly WeatherCache _weatherCache;
+        private readonly WeatherCacheUpdater _cacheUpdater;
+        private readonly IWeatherRefreshQueue _refreshQueue;
+        private readonly WeatherRequestStatsContext _requestStatsContext;
 
-        public WeatherService(ICityResolver cityResolver, IWeatherProvider weatherProvider, IMemoryCache cache, CityNormalizer normalizer, IConfiguration configuration)
+        public WeatherService(
+            IWeatherProvider weatherProvider, 
+            CityNormalizer normalizer,
+            ILogger<WeatherService> logger,
+            WeatherCache weatherCache,
+            WeatherCacheUpdater cacheUpdater,
+            IWeatherRefreshQueue refreshQueue,
+            WeatherRequestStatsContext requestStatsContext)
         {
-            _cityResolver = cityResolver;
             _openMeteoProvider = weatherProvider;
-            _cache = cache;
             _normalizer = normalizer;
-
-            int minutes = configuration.GetValue<int>("CacheExpirationMinutes", 30);
-            if (minutes < 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(minutes), "Cache expiration must be greater than zero.");
-            }
-
-            _cacheExpiration = TimeSpan.FromMinutes(minutes);
+            _logger = logger;
+            _weatherCache = weatherCache;
+            _cacheUpdater = cacheUpdater;
+            _refreshQueue = refreshQueue;
+            _requestStatsContext = requestStatsContext;
         }
         public async Task<ForecastDailyResult> GetWeatherByDateAsync(string city, DateOnly date)
         {
+            var stopwatch = Stopwatch.StartNew();
+            int elapsedMs;
             string provider = _openMeteoProvider.Source;
-            string cityNormalized = _normalizer.CityNormalize(city);
+            string cityNormalized = _normalizer.Normalize(city);
 
-            string cacheKey = $"weather:{provider}:{cityNormalized}:{date.ToString("yyyy-MM-dd")}";
+            bool cacheHit = _weatherCache.TryGetDaily(provider, cityNormalized, date, out ForecastDailyResult? forecastDailyCached);
 
-            bool cacheHit = _cache.TryGetValue(cacheKey, out ForecastDailyResult? forecastDailyCached);
             if (!cacheHit || forecastDailyCached == null)
             {
-                var location = await _cityResolver.ResolveCityAsync(city);
-                var weatherForecast = await _openMeteoProvider.GetByCoordsAsync(location.Coordinate, date); //здесь надо обработчик ошибок
-                
-                ForecastDailyResult forecastDailyResult = new ForecastDailyResult
+                _logger.LogInformation("Cache miss: city {City} date {Date}", city, date);
+                var forecastDailyResult =
+                    await _cacheUpdater.RefreshDailyAsync(city, date);
+
+                stopwatch.Stop();
+                elapsedMs = (int)stopwatch.ElapsedMilliseconds;
+                _logger.LogInformation("Time elapsed {ElapsedMs} ms. City: {City}  date: {Date}", elapsedMs, city, date);
+                _requestStatsContext.Stats = new WeatherRequestStats
                 {
-                    Location = location,
-                    WeatherForecast = weatherForecast,
-                    FetchedAt = DateTimeOffset.UtcNow,
-                    iconUrl = "url-path",
-                    Source = _openMeteoProvider.Source
+                    CacheHit = false,
+                    Date = DateOnly.FromDateTime(forecastDailyResult.WeatherForecast.Date),
+                    City = cityNormalized,
+                    TimestampUtc = DateTime.UtcNow,
+                    LatencyMs = elapsedMs,
+                    Endpoint = WeatherEndpointType.Day
                 };
-
-                _cache.Set(cacheKey, forecastDailyResult, _cacheExpiration);
-
                 return forecastDailyResult;
-
             }
-            
+
+            _logger.LogInformation("Cache hit: city {City} date {Date}", city, date);
+
+            bool shouldRefresh = _weatherCache.ShouldRefresh(forecastDailyCached.FetchedAt);
+            if (shouldRefresh)
+            {
+                var request = new WeatherRefreshRequest
+                {
+                    City = city,
+                    Date = date,
+                    EndpointType = WeatherEndpointType.Day
+                };
+                _refreshQueue.TryEnqueue(request);
+            }
+
+            stopwatch.Stop();
+            elapsedMs = (int)stopwatch.ElapsedMilliseconds;
+            _logger.LogInformation("Time elapsed {ElapsedMs} ms. City: {City}  date: {Date}", elapsedMs, city, date);
+            _requestStatsContext.Stats = new WeatherRequestStats
+            {
+                CacheHit = true,
+                Date = DateOnly.FromDateTime(forecastDailyCached.WeatherForecast.Date),
+                City = cityNormalized,
+                TimestampUtc = DateTime.UtcNow,
+                LatencyMs = elapsedMs,
+                Endpoint = WeatherEndpointType.Day
+            };
+
             return forecastDailyCached;
         }
 
         public async Task<ForecastWeekResult> Get7DaysWeatherAsync(string city)
         {
+            var stopwatch = Stopwatch.StartNew();
+            int elapsedMs;
             string provider = _openMeteoProvider.Source;
-            string cityNormalized = _normalizer.CityNormalize(city);
+            string cityNormalized = _normalizer.Normalize(city);
             DateOnly dateNow = DateOnly.FromDateTime(DateTime.UtcNow);
 
-            string cacheKey = $"weather-week:{provider}:{cityNormalized}:{dateNow.ToString("yyyy-MM-dd")}";
-
-            bool cacheHit = _cache.TryGetValue(cacheKey, out ForecastWeekResult? forecastWeekCached);
+            bool cacheHit = _weatherCache.TryGet7Days(provider, cityNormalized, dateNow, out ForecastWeekResult? forecastWeekCached);
 
             if (!cacheHit || forecastWeekCached == null)
             {
-                var location = await _cityResolver.ResolveCityAsync(city);
-                var weatherForecast = await _openMeteoProvider.Get7DaysByCoordsAsync(location.Coordinate); //здесь надо обработчик ошибок
+                _logger.LogInformation("Cache miss: city {City}", city);
+                var forecastWeekResult = await _cacheUpdater.RefreshWeekAsync(city);
 
-                ForecastWeekResult forecastWeekResult = new ForecastWeekResult
+                stopwatch.Stop();
+                elapsedMs = (int)stopwatch.ElapsedMilliseconds;
+                _logger.LogInformation("Time elapsed {ElapsedMs} ms. City: {City} ", elapsedMs, city);
+                _requestStatsContext.Stats = new WeatherRequestStats
                 {
-                    Location = location,
-                    days = weatherForecast,
-                    FetchedAt = DateTimeOffset.UtcNow,
-                    iconUrl = "url-path",
-                    Source = _openMeteoProvider.Source
+                    CacheHit = false,
+                    Date = null,
+                    City = cityNormalized,
+                    TimestampUtc = DateTime.UtcNow,
+                    LatencyMs = elapsedMs,
+                    Endpoint = WeatherEndpointType.Week
                 };
-
-                _cache.Set(cacheKey, forecastWeekResult, _cacheExpiration);
 
                 return forecastWeekResult;
             }
+
+            _logger.LogInformation("Cache hit: city {City}", city);
+
+            bool shouldRefresh = _weatherCache.ShouldRefresh(forecastWeekCached.FetchedAt);
+            if (shouldRefresh)
+            {
+                var request = new WeatherRefreshRequest
+                {
+                    City = city,
+                    Date = dateNow,
+                    EndpointType = WeatherEndpointType.Week
+                };
+                _refreshQueue.TryEnqueue(request);
+            }
+
+            stopwatch.Stop();
+            elapsedMs = (int)stopwatch.ElapsedMilliseconds;
+            _logger.LogInformation("Time elapsed {ElapsedMs} ms. City: {City} ", elapsedMs, city);
+            _requestStatsContext.Stats = new WeatherRequestStats
+            {
+                CacheHit = true,
+                Date = null,
+                City = cityNormalized,
+                TimestampUtc = DateTime.UtcNow,
+                LatencyMs = elapsedMs,
+                Endpoint = WeatherEndpointType.Week
+            };
 
             return forecastWeekCached;
         }

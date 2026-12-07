@@ -1,14 +1,14 @@
 ﻿namespace Weather_API.Dtos.ExternalApis
 {
-    public class OpenMeteoGeocodingResponse
+    public record OpenMeteoGeocodingResponse
     {
-        public List<OpenMeteoLocation> Results { get; set; }
+        public List<OpenMeteoLocation>? Results { get; init; }
     }
 
-    public class OpenMeteoLocation
+    public record OpenMeteoLocation
     {
-        public double Latitude { get; set; }
-        public double Longitude { get; set; }
-        public string Name { get; set; }
+        public double Latitude { get; init; }
+        public double Longitude { get; init; }
+        public required string Name { get; init; }
     }
 }

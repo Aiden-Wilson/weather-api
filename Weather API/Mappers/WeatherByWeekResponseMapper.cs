@@ -6,11 +6,10 @@ namespace Weather_API.Mappers
 {
     public class WeatherByWeekResponseMapper
     {
-        public WeatherWeekResponseDto Map(ForecastWeekResult forecast)
+        public WeatherWeekResponseDto Map(ForecastWeekResult forecast, string baseUrl)
         {
             var city = forecast.Location.City;
             var days = forecast.days;
-            var iconUrl = forecast.iconUrl;
             var source = forecast.Source;
             var fetchedAt = forecast.FetchedAt;
 
@@ -19,16 +18,14 @@ namespace Weather_API.Mappers
                 City = city,
                 Days = days.Select(day => new Day
                 {
-                    Condition = day.Condition,
-                    Date = day.Date,
-                    TemperatureC = day.TemperatureC
+                    Condition = day.Condition.ToString().ToLowerInvariant(),
+                    Date = DateOnly.FromDateTime(day.Date),
+                    TemperatureC = day.TemperatureC,
+                    IconUrl = $"{baseUrl}/static/icons/{day.Condition.ToString().ToLowerInvariant()}.png"
                 }).ToList(),
-                IconUrl = iconUrl,
                 Source = source,
                 FetchedAt = fetchedAt
             };
-
-
         }
     }
 }

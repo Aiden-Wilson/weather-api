@@ -1,49 +1,17 @@
+using Microsoft.Extensions.FileProviders;
 using Swashbuckle.AspNetCore.SwaggerUI;
-using Weather_API.Resolvers;
-using Weather_API.Providers;
-using Weather_API.Services;
-using Weather_API.Mappers;
-using Weather_API.Exceptions;
-using Weather_API.Nomalizer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Weather_API.Extensions;
+using Weather_API.Middlewares;
 
 var builder = WebApplication.CreateBuilder(args);
 
-
-builder.Services.AddScoped<IWeatherService, WeatherService>();
-// Adding mappers
-builder.Services.AddSingleton<OpenMeteoWeatherMapper>();
-builder.Services.AddSingleton<OpenMeteoLocationMapper>();
-builder.Services.AddSingleton<WeatherByDateResponseMapper>();
-builder.Services.AddSingleton<WeatherByWeekResponseMapper>();
-
-//Normalizer
-builder.Services.AddSingleton<CityNormalizer>();
-
-//GlobalExceptionHandler
-builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-//Регистрирует сервис для формирования стандартных JSON-ответов об ошибках
-builder.Services.AddProblemDetails(); //Благодаря AddProblemDetails() клиент обычно получает JSON с HTTP 500 вместо деталей внутренней ошибки
-
-//Cache
-builder.Services.AddMemoryCache();
-
-//External API
-builder.Services.AddHttpClient<ICityResolver, CityResolver>(client =>
-{
-    client.BaseAddress = new Uri("https://geocoding-api.open-meteo.com/");
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
-
-builder.Services.AddHttpClient<IWeatherProvider, OpenMeteoProvider>(client =>
-{
-    client.BaseAddress = new Uri("https://api.open-meteo.com/");
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
+builder.Services
+    .AddApplicationServices(builder.Configuration)
+    .AddInfrastructureServices(builder.Configuration)
+    .AddOpenApiService();
 
 
-builder.Services.AddControllers();
-
-builder.Services.AddOpenApi();
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -55,13 +23,40 @@ if (app.Environment.IsDevelopment())
         options.SwaggerEndpoint("/openapi/v1.json", "Weather API v1");
     });
 }
-
 //добавляет middleware, которое перехватывает исключения во время обработки HTTP-запросов
-app.UseExceptionHandler();
+app.UseMiddleware<WeatherStatisticsMiddleware>();
 
+app.UseExceptionHandler();
 
 app.UseHttpsRedirection();
 
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(
+        Path.Combine(
+            app.Environment.ContentRootPath,
+            "wwwroot")
+        ),
+    RequestPath = "/static",
+    OnPrepareResponse = contex =>
+    {
+        contex.Context.Response.Headers.CacheControl = "public, max-age=300";
+    }
+});
+
+app.UseRouting();
+app.UseRateLimiter();
+
+
 app.MapControllers();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+});
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = _ => false
+});
 
 app.Run();

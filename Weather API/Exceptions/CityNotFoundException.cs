@@ -2,8 +2,10 @@
 {
     public class CityNotFoundException : Exception
     {
-        public CityNotFoundException() : base("City not found")
+        public string ApiName { get; }
+        public CityNotFoundException(string apiName) : base("City not found")
         {
+            ApiName = apiName;
         }
     }
 }

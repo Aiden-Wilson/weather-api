@@ -1,3 +1,7 @@
 <Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+  </Folder>
   <Project Path="Weather API/Weather API.csproj" />
+  <Project Path="Weather_API.Tests/Weather_API.Tests.csproj" Id="e1f75dcc-9629-41b5-a828-207cacddd959" />
 </Solution>

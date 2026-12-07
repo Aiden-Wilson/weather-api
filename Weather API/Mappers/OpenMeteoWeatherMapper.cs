@@ -1,14 +1,13 @@
 ﻿using Weather_API.Dtos.ExternalApis;
 using Weather_API.Models;
+using Weather_API.Models.Enums;
 
 namespace Weather_API.Mappers
 {
     public class OpenMeteoWeatherMapper
     {
-        public WeatherForecast Map(OpenMeteoWeatherResponse response)
+        public WeatherForecast Map(OpenMeteoDaily daily)
         {
-            var daily = response.Daily;
-
             var date = daily.Time.First();
             var temperature = daily.TemperatureMean.First();
             var weatherCode = daily.WeatherCode.First();
@@ -19,10 +18,9 @@ namespace Weather_API.Mappers
 
             
         }
-        public List<WeatherForecast> MapRange(OpenMeteoWeatherResponse response)
+        public List<WeatherForecast> MapRange(OpenMeteoDaily daily)
         {
-            var daily = response.Daily;
-
+            
             var dates = daily.Time;
             var temperatures = daily.TemperatureMean;
             var weatherCodes = daily.WeatherCode;
@@ -39,17 +37,17 @@ namespace Weather_API.Mappers
 
         
 
-        private static string MapCondition(int code) => code switch
+        private static WeatherCondition MapCondition(int code) => code switch
         {
-            0 => "clear",
-            1 or 2 or 3 => "cloudy",
-            45 or 48 => "fog",
-            51 or 53 or 55 or 56 or 57 => "drizzle",
-            61 or 63 or 65 or 66 or 67 => "rain",
-            71 or 73 or 75 or 77 => "snow",
-            80 or 81 or 82 or 85 or 86 => "shower",
-            95 or 96 or 97 or 99 => "storm",
-            _ => "Unknown"
+            0 => WeatherCondition.Clear,
+            1 or 2 or 3 => WeatherCondition.Cloudy,
+            45 or 48 => WeatherCondition.Fog,
+            51 or 53 or 55 or 56 or 57 => WeatherCondition.Drizzle,
+            61 or 63 or 65 or 66 or 67 => WeatherCondition.Rain,
+            71 or 73 or 75 or 77 or 85 or 86 => WeatherCondition.Snow,
+            80 or 81 or 82 => WeatherCondition.Shower,
+            95 or 96 or 97 or 99 => WeatherCondition.Storm,
+            _ => WeatherCondition.Unknown
         };
     }
 }

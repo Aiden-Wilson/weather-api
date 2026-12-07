@@ -2,11 +2,10 @@
 {
     public record ForecastDailyResult
     {
-        public Location Location { get; init; }
-        public WeatherForecast WeatherForecast { get; init; }
-        public string Source { get; init; }
-        public required DateTimeOffset FetchedAt { get; init; }
-        public string iconUrl { get; init; }
+        public required Location Location { get; init; }
+        public required WeatherForecast WeatherForecast { get; init; }
+        public required string Source { get; init; }
+        public  required DateTimeOffset FetchedAt { get; init; }
     }
 
 }
