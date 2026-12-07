@@ -87,6 +87,7 @@ namespace Weather_API.Extensions
                     BreakDuration = TimeSpan.FromSeconds(30)
                 });
 
+                // Прерываем зависшую попытку, чтобы Retry успел до общего таймаута HttpClient.
                 pipeline.AddTimeout(TimeSpan.FromSeconds(2));
             });
 
@@ -112,6 +113,7 @@ namespace Weather_API.Extensions
                     BreakDuration = TimeSpan.FromSeconds(30)
                 });
 
+                // Прерываем зависшую попытку, чтобы Retry успел до общего таймаута HttpClient.
                 pipeline.AddTimeout(TimeSpan.FromSeconds(2));
             });
 
